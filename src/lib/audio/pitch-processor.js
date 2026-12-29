@@ -11,6 +11,7 @@ class PitchProcessor extends AudioWorkletProcessor {
     this.hopSize = sampleRate > 50000 ? 768 : 384;
 
     this.buffer = new Float32Array(this.bufferSize);
+    this.diffBuffer = new Float32Array(this.maxTau + 2);
     this.yinBuffer = new Float32Array(this.maxTau + 1);
 
     this.samplesSinceLastAnalysis = 0;
@@ -97,28 +98,41 @@ class PitchProcessor extends AudioWorkletProcessor {
   }
 
   /**
-   * Algorithme YIN en un seul passage avec sortie anticipée et interpolation parabolique.
-   * Ancré sur la fin du buffer pour analyser les échantillons les plus frais.
+   * Fonction de différence brute d(tau), ancrée sur les échantillons les plus récents.
    */
-  detectPitchYin() {
+  computeDifference(tau) {
     const buffer = this.buffer;
-    const yinBuffer = this.yinBuffer;
     const end = this.bufferSize - 1;
     const windowSize = this.windowSize;
+    let sum = 0;
+    for (let i = 0; i < windowSize; i++) {
+      const delta = buffer[end - i] - buffer[end - i - tau];
+      sum += delta * delta;
+    }
+    return sum;
+  }
+
+  /**
+   * Algorithme YIN : recherche sur d'(tau), puis recalage et interpolation parabolique
+   * sur la fonction de différence brute d(tau) pour supprimer tout biais vers l'aigu.
+   */
+  detectPitchYin() {
+    const diffBuffer = this.diffBuffer;
+    const yinBuffer = this.yinBuffer;
     const minTau = this.minTau;
     const maxTau = this.maxTau;
     const threshold = this.yinThreshold;
 
+    diffBuffer[0] = 0;
     yinBuffer[0] = 1;
     let runningSum = 0;
     let tauEstimate = -1;
+    let lastComputedTau = 0;
 
     for (let tau = 1; tau <= maxTau; tau++) {
-      let sum = 0;
-      for (let i = 0; i < windowSize; i++) {
-        const delta = buffer[end - i] - buffer[end - i - tau];
-        sum += delta * delta;
-      }
+      const sum = this.computeDifference(tau);
+      diffBuffer[tau] = sum;
+      lastComputedTau = tau;
 
       runningSum += sum;
       yinBuffer[tau] = runningSum > 0 ? (sum * tau) / runningSum : 1;
@@ -134,15 +148,48 @@ class PitchProcessor extends AudioWorkletProcessor {
       return -1;
     }
 
-    // Interpolation parabolique pour précision sub-hertzienne
+    const ensureDiff = (t) => {
+      while (lastComputedTau < t) {
+        lastComputedTau++;
+        diffBuffer[lastComputedTau] = this.computeDifference(lastComputedTau);
+      }
+    };
+
+    // Recalage sur le vrai minimum local de d(tau) brut
+    const maxShift = 6;
+    let shifts = 0;
+    while (shifts < maxShift && tauEstimate < maxTau) {
+      ensureDiff(tauEstimate + 1);
+      if (diffBuffer[tauEstimate + 1] < diffBuffer[tauEstimate]) {
+        tauEstimate++;
+        shifts++;
+      } else {
+        break;
+      }
+    }
+
+    while (
+      shifts === 0 &&
+      tauEstimate > minTau &&
+      diffBuffer[tauEstimate - 1] < diffBuffer[tauEstimate]
+    ) {
+      tauEstimate--;
+    }
+
+    ensureDiff(tauEstimate + 1);
+
+    // Interpolation parabolique sur d(tau) brut
     let betterTau = tauEstimate;
-    const s0 = yinBuffer[tauEstimate - 1];
-    const s1 = yinBuffer[tauEstimate];
-    const s2 = yinBuffer[tauEstimate + 1];
+    const s0 = diffBuffer[tauEstimate - 1];
+    const s1 = diffBuffer[tauEstimate];
+    const s2 = diffBuffer[tauEstimate + 1];
     const denominator = 2 * (2 * s1 - s2 - s0);
 
     if (denominator !== 0) {
-      betterTau = tauEstimate + (s2 - s0) / denominator;
+      const offset = (s2 - s0) / denominator;
+      if (Math.abs(offset) <= 1) {
+        betterTau = tauEstimate + offset;
+      }
     }
 
     if (betterTau <= 0) {
