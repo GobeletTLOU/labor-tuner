@@ -15,11 +15,20 @@ class PitchProcessor extends AudioWorkletProcessor {
 
     this.samplesSinceLastAnalysis = 0;
     this.totalSamplesCollected = 0;
+    this.missedPitchFrames = 0;
+    this.maxMissedFrames = 6; // ~48 ms avant relâchement quand le gate est OFF
 
-    // Noise Gate : seuil RMS (-62 dB environ, adapté aux micros smartphones bruts)
+    // Noise Gate : seuil RMS (-62 dB par défaut, 0 = désactivé)
     this.rmsThreshold = 0.0008;
-    // Seuil de confiance YIN (légèrement assoupli pour les signaux faibles)
+    // Seuil de confiance YIN
     this.yinThreshold = 0.2;
+
+    this.port.onmessage = (event) => {
+      const data = event.data;
+      if (data && data.type === 'setGate' && typeof data.threshold === 'number') {
+        this.rmsThreshold = Math.max(0, data.threshold);
+      }
+    };
   }
 
   process(inputs) {
@@ -54,14 +63,23 @@ class PitchProcessor extends AudioWorkletProcessor {
   analyze() {
     const rms = this.computeRms();
 
-    if (rms < this.rmsThreshold) {
+    if (this.rmsThreshold > 0 && rms < this.rmsThreshold) {
+      this.missedPitchFrames = 0;
       this.port.postMessage({ type: 'silence', rms });
       return;
     }
 
     const pitch = this.detectPitchYin();
     if (pitch > 0) {
+      this.missedPitchFrames = 0;
       this.port.postMessage({ type: 'pitch', pitch, rms });
+    } else {
+      this.missedPitchFrames++;
+      if (this.missedPitchFrames >= this.maxMissedFrames) {
+        this.port.postMessage({ type: 'silence', rms });
+      } else {
+        this.port.postMessage({ type: 'rms', rms });
+      }
     }
   }
 

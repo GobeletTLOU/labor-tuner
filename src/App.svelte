@@ -15,6 +15,8 @@
   import DisplaySelector from './lib/components/controls/DisplaySelector.svelte';
   import TuningSelector from './lib/components/controls/TuningSelector.svelte';
 
+  import NoiseGateControl from './lib/components/controls/NoiseGateControl.svelte';
+
   let isStarted = $state(false);
   let isLinksOpen = $state(false);
   let startError = $state('');
@@ -55,6 +57,7 @@
     <div class="controls-dock">
       <DisplaySelector />
       <TuningSelector />
+      <NoiseGateControl />
     </div>
   </main>
 

@@ -6,7 +6,9 @@ const DEFAULT_CONFIG = {
   tuningId: 'chromatic',
   displayMode: 'galva', // 'line' | 'galva' | 'strobe'
   a4: 440,
-  toleranceCents: 2
+  toleranceCents: 2,
+  noiseGateEnabled: true,
+  noiseGateDb: -62
 };
 
 function loadConfig() {
@@ -56,6 +58,20 @@ function createConfigStore() {
     setTolerance(toleranceCents) {
       update((cfg) => {
         const next = { ...cfg, toleranceCents };
+        save(next);
+        return next;
+      });
+    },
+    setNoiseGateEnabled(noiseGateEnabled) {
+      update((cfg) => {
+        const next = { ...cfg, noiseGateEnabled: Boolean(noiseGateEnabled) };
+        save(next);
+        return next;
+      });
+    },
+    setNoiseGateDb(noiseGateDb) {
+      update((cfg) => {
+        const next = { ...cfg, noiseGateDb: Number(noiseGateDb) };
         save(next);
         return next;
       });

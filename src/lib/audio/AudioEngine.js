@@ -1,4 +1,5 @@
-import { updatePitch, setSilence, resetTuner } from '../stores/tunerStore.js';
+import { updatePitch, setSilence, updateRms, resetTuner } from '../stores/tunerStore.js';
+import { configStore } from '../stores/configStore.js';
 
 class AudioEngine {
   constructor() {
@@ -8,6 +9,7 @@ class AudioEngine {
     this.workletNode = null;
     this.silentGainNode = null;
     this.wakeLock = null;
+    this.unsubConfig = null;
     this.isRunning = false;
 
     this.handleVisibilityChange = this.handleVisibilityChange.bind(this);
@@ -48,9 +50,16 @@ class AudioEngine {
         if (type === 'pitch') {
           updatePitch(pitch, rms);
         } else if (type === 'silence') {
-          setSilence();
+          setSilence(rms);
+        } else if (type === 'rms') {
+          updateRms(rms);
         }
       };
+
+      // Synchronise immédiatement puis en continu le réglage du Noise Gate avec le Worklet
+      this.unsubConfig = configStore.subscribe((cfg) => {
+        this.setNoiseGate(cfg.noiseGateEnabled, cfg.noiseGateDb);
+      });
 
       // Connexion à un GainNode à 0 pour garantir l'exécution sur Safari/iOS sans larsen
       this.silentGainNode = this.audioCtx.createGain();
@@ -69,10 +78,21 @@ class AudioEngine {
     }
   }
 
+  setNoiseGate(enabled, db) {
+    if (!this.workletNode) return;
+    const threshold = enabled ? Math.pow(10, db / 20) : 0;
+    this.workletNode.port.postMessage({ type: 'setGate', threshold });
+  }
+
   async stop() {
     this.isRunning = false;
     document.removeEventListener('visibilitychange', this.handleVisibilityChange);
     await this.releaseWakeLock();
+
+    if (this.unsubConfig) {
+      this.unsubConfig();
+      this.unsubConfig = null;
+    }
 
     if (this.workletNode) {
       this.workletNode.port.onmessage = null;

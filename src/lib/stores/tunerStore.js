@@ -146,14 +146,21 @@ export function updatePitch(frequency, rms = 0) {
 }
 
 /**
- * Appelé par AudioEngine lorsque le Noise Gate détecte le silence.
+ * Appelé par AudioEngine lorsque le Noise Gate détecte le silence (ou absence de note).
  */
-export function setSilence() {
+export function setSilence(rms = 0) {
+  liveTunerData.rms = rms;
   if (!liveTunerData.isActive) return;
 
   liveTunerData.isActive = false;
-  liveTunerData.rms = 0;
   pushToDom(true);
+}
+
+/**
+ * Met à jour uniquement le niveau RMS temps réel pour le vu-mètre (sans toucher au DOM).
+ */
+export function updateRms(rms = 0) {
+  liveTunerData.rms = rms;
 }
 
 /**
