@@ -16,10 +16,10 @@ class PitchProcessor extends AudioWorkletProcessor {
     this.samplesSinceLastAnalysis = 0;
     this.totalSamplesCollected = 0;
 
-    // Noise Gate : seuil RMS (-48 dB environ)
-    this.rmsThreshold = 0.004;
-    // Seuil de confiance YIN (plus bas = plus strict)
-    this.yinThreshold = 0.15;
+    // Noise Gate : seuil RMS (-62 dB environ, adapté aux micros smartphones bruts)
+    this.rmsThreshold = 0.0008;
+    // Seuil de confiance YIN (légèrement assoupli pour les signaux faibles)
+    this.yinThreshold = 0.2;
   }
 
   process(inputs) {
